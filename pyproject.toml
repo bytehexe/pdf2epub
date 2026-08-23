@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pdf2epub"
+version = "0.1.0"
+description = "Convert PDF files to structured Markdown and EPUB with layout detection"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "overcuriousity" }]
+keywords = ["pdf", "epub", "markdown", "ocr", "ebook"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Text Processing :: Markup",
+]
+
+dependencies = [
+    # Pinned, as in the original requirements.txt.
+    "marker-pdf==1.10.2",
+    # Not imported directly; pinned for compatibility with marker-pdf.
+    "transformers==4.57.6",
+    "markdown==3.10.2",
+    "latex2mathml==3.81.0",
+    # Imported directly by this package but previously only installed as
+    # transitive dependencies of marker-pdf. Left unpinned so marker-pdf's
+    # own constraints govern the resolved versions (notably Pillow<11).
+    "torch",
+    "pillow",
+    "regex",
+]
+
+[project.scripts]
+pdf2epub = "pdf2epub.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/overcuriousity/pdf2epub"
+Issues = "https://github.com/overcuriousity/pdf2epub/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pdf2epub"]
+
+[tool.ruff]
+target-version = "py310"

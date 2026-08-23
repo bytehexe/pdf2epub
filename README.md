@@ -42,6 +42,27 @@ Without these headers the install fails with
 
 ## 💻 Installation
 
+### With pipx (recommended)
+
+`pdf2epub` is a command-line application, so [pipx](https://pipx.pypa.io/)
+installs it into its own isolated environment and puts it on your PATH:
+
+```bash
+pipx install git+https://github.com/overcuriousity/pdf2epub.git
+```
+
+Or from a local clone:
+
+```bash
+pipx install .
+```
+
+This pulls in PyTorch and the rest of the dependency tree (several GB) and
+gives you a `pdf2epub` command. To upgrade later, `pipx upgrade pdf2epub`; to
+remove it entirely, `pipx uninstall pdf2epub`.
+
+### With a virtual environment
+
 1. Create and activate a virtual environment.
 
 On Linux/Mac:
@@ -56,10 +77,12 @@ py -3.13 -m venv .venv
 .venv\Scripts\activate
 ```
 
-2. Install Python dependencies (this installs PyTorch as well):
+2. Install the project and its dependencies (this installs PyTorch as well):
 ```bash
-pip install -r requirements.txt
+pip install .
 ```
+
+Use `pip install -e .` for an editable install if you intend to modify the code.
 
 3. GPU acceleration (optional):
 
@@ -112,12 +135,12 @@ Tagged releases are also published to
 
 Convert a single PDF file:
 ```bash
-python main.py input.pdf
+pdf2epub input.pdf
 ```
 
 Convert all PDFs in a directory:
 ```bash
-python main.py input_directory/
+pdf2epub input_directory/
 ```
 
 EPUB generation prompts interactively for metadata (title, author, language,
@@ -128,7 +151,7 @@ produce only markdown without any prompts.
 ### Advanced Options
 
 ```bash
-python main.py [input_path] [output_path] [options]
+pdf2epub [input_path] [output_path] [options]
 
 Options:
   --max-pages INT          Maximum number of pages to process
@@ -143,12 +166,12 @@ If `input_path` is omitted, all PDFs in `./input/` are processed.
 
 Process a specific range of pages:
 ```bash
-python main.py book.pdf --start-page 10 --max-pages 50
+pdf2epub book.pdf --start-page 10 --max-pages 50
 ```
 
 Convert to markdown only:
 ```bash
-python main.py thesis.pdf --skip-epub
+pdf2epub thesis.pdf --skip-epub
 ```
 
 ### Output Structure
@@ -192,10 +215,14 @@ source venv/bin/activate  # Linux/Mac
 venv\Scripts\activate     # Windows
 ```
 
-3. Install development dependencies:
+3. Install the project in editable mode:
 ```bash
-pip install -r requirements.txt
+pip install -e .
 ```
+
+The console script is defined as `pdf2epub.cli:main`. To run the CLI from a
+source checkout without installing the entry point, use
+`python -m pdf2epub.cli`.
 
 ## 📄 License
 

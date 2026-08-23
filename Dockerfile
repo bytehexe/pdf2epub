@@ -4,11 +4,9 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY main.py .
-COPY modules/ modules/
+COPY pyproject.toml README.md LICENSE ./
+COPY pdf2epub/ pdf2epub/
+RUN pip install --no-cache-dir .
 
 # marker-pdf downloads its models on first run; mount a volume at this path
 # to cache them across container runs.
@@ -18,4 +16,4 @@ VOLUME /models
 # PDFs are read from /data/input and results written next to them by default.
 WORKDIR /data
 
-ENTRYPOINT ["python", "/app/main.py"]
+ENTRYPOINT ["pdf2epub"]

@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
 import argparse
 import sys
 from pathlib import Path
-import modules.pdf2md as pdf2md
-import modules.mark2epub as mark2epub
+
 import torch
+
+from . import mark2epub, pdf2md
                 
 
 
