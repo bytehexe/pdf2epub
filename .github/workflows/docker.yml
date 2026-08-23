@@ -8,6 +8,9 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # Never publish from a fork: github.repository would resolve to the
+    # fork's own namespace and push images there.
+    if: github.repository == 'overcuriousity/pdf2epub'
     permissions:
       contents: read
       packages: write
