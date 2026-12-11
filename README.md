@@ -38,6 +38,10 @@ with the original:
   built from them (three levels).
 - Amounts like "$5 or $10" are no longer turned into formulas.
 
+**Pictures**
+- Pictures are compressed once instead of twice. Diagrams and screenshots stay
+  lossless (PNG); photos are stored as JPEG in a higher quality.
+
 **Command line**
 - The output directory argument, `--skip-md` and `--skip-epub` are gone.
 - You are no longer asked to review the Markdown before conversion.

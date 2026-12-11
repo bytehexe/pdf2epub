@@ -14,58 +14,72 @@ def get_default_input_dir() -> Path:
     return input_dir
 
 
-def save_images(images: dict, image_dir: Path) -> None:
+# Longest side of a picture in the book, in pixels
+MAX_DIMENSION = 1800
+
+# PNG is exact, so it may be this much larger than the JPEG and still be chosen
+PNG_PREFERENCE = 1.5
+
+
+def encode_image(image: Image.Image) -> tuple[bytes, str]:
     """
-    Save images with proper error handling and format detection.
-    Preserves original image filenames from the input.
-    
+    Compress an image once, in the format that suits it: lossless PNG for
+    diagrams and screenshots, JPEG where that is much smaller, as for photos.
+
+    Returns the encoded data and the file extension.
+    """
+    if image.mode not in ("RGB", "L"):
+        # Flatten transparency onto white, like the page it came from
+        image = image.convert("RGBA")
+        image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image).convert("RGB")
+    ratio = MAX_DIMENSION / max(image.size)
+    if ratio < 1:
+        size = tuple(max(1, round(side * ratio)) for side in image.size)
+        image = image.resize(size, Image.Resampling.LANCZOS)
+
+    png, jpeg = io.BytesIO(), io.BytesIO()
+    image.save(png, "PNG", optimize=True)
+    image.save(jpeg, "JPEG", quality=90, optimize=True)
+    if png.tell() <= jpeg.tell() * PNG_PREFERENCE:
+        return png.getvalue(), ".png"
+    return jpeg.getvalue(), ".jpeg"
+
+
+def save_images(images: dict, image_dir: Path) -> dict[str, str]:
+    """
+    Save the images marker-pdf extracted.
+
     Args:
         images: Dictionary of images from marker-pdf conversion where keys are filenames
         image_dir: Directory to save images to
+
+    Returns:
+        The names of the files whose format, and so extension, changed.
     """
+    renamed = {}
     if not images:
         print("No images found in document")
-        return
-        
+        return renamed
+
     image_dir.mkdir(exist_ok=True)
     saved_count = 0
-    
-    for filename, image_data in images.items():
+
+    for filename, image in images.items():
         try:
-            # Skip if image data is None or empty
-            if not image_data:
-                continue
-                
-            image_path = image_dir / filename
-            
-            # Handle different image data formats
-            if isinstance(image_data, Image.Image):
-                image_data.save(image_path)
-                saved_count += 1
-                    
-            elif isinstance(image_data, bytes):
-                img = Image.open(io.BytesIO(image_data))
-                img.save(image_path)
-                saved_count += 1
-                    
-            elif isinstance(image_data, str):
-                if Path(image_data).exists():
-                    img = Image.open(image_data)
-                    img.save(image_path)
-                    saved_count += 1
-                else:
-                    print(f"Image path does not exist: {image_data}")
-            else:
-                print(f"Unsupported image data type for {filename}: {type(image_data)}")
-                
+            data, extension = encode_image(image)
+            path = (image_dir / filename).with_suffix(extension)
+            path.write_bytes(data)
+            saved_count += 1
+            if path.name != filename:
+                renamed[filename] = path.name
         except Exception as e:
             print(f"Error saving image {filename}: {str(e)}")
-            continue
-            
+
     if saved_count > 0:
         print(f"Successfully saved {saved_count} images to: {image_dir}")
     else:
         print("No valid images were found to save")
+    return renamed
 
 def convert_pdf(
     input_path: str,
@@ -106,6 +120,12 @@ def convert_pdf(
         # All output will go to the output directory
         output_dir.mkdir(parents=True, exist_ok=True)
 
+        # Save the images first, as that decides their file names
+        if images:
+            renamed = save_images(images, output_dir / "images")
+            for old, new in renamed.items():
+                full_text = full_text.replace(f"]({old})", f"]({new})")
+
         # Save markdown content
         md_output = output_dir / f"{Path(input_path).stem}.md"
         md_output.write_text(full_text, encoding='utf-8')
@@ -116,23 +136,6 @@ def convert_pdf(
         with open(meta_output, 'w', encoding='utf-8') as f:
             json.dump(metadata, f, indent=2)
         print(f"Metadata saved to: {meta_output}")
-
-        # Enhanced image handling
-        try:
-            if images:
-                image_dir = output_dir / "images"
-                save_images(images, image_dir)
-
-                # Cleanup PIL Images
-                for img in images.values():
-                    if isinstance(img, Image.Image):
-                        try:
-                            img.close()
-                        except Exception as e:
-                            print(f"Warning: Failed to close image: {e}")
-                images.clear()
-        except Exception as e:
-            print(f"Warning: Error during image cleanup: {e}")
 
     except Exception as e:
         print(f"Error converting {input_path}: {str(e)}", file=sys.stderr)

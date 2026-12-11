@@ -2,7 +2,6 @@ import os
 from xml.dom import minidom
 import zipfile
 import sys
-from PIL import Image
 import regex as re
 from pathlib import Path
 from datetime import date, datetime, timezone
@@ -108,56 +107,6 @@ def process_markdown_for_images(markdown_text: str, work_dir: Path) -> tuple[str
 
     return modified_text, images_found
 
-def copy_and_optimize_image(src_path: Path, dest_path: Path, max_dimension: int = 1800) -> None:
-    """Copy image to destination path with optimization for EPUB."""
-    try:
-        with Image.open(src_path) as img:
-            if img.mode == 'RGBA':
-                img = img.convert('RGB')
-                
-            ratio = min(max_dimension / max(img.size[0], img.size[1]), 1.0)
-            new_size = tuple(int(dim * ratio) for dim in img.size)
-            
-            if ratio < 1.0:
-                img = img.resize(new_size, Image.Resampling.LANCZOS)
-            
-            if src_path.suffix.lower() in ['.jpg', '.jpeg']:
-                img.save(dest_path, 'JPEG', quality=85, optimize=True)
-            elif src_path.suffix.lower() == '.png':
-                img.save(dest_path, 'PNG', optimize=True)
-            else:
-                dest_path = dest_path.with_suffix('.jpg')
-                img.save(dest_path, 'JPEG', quality=85, optimize=True)
-                
-    except Exception as e:
-        print(f"Error processing image {src_path}: {e}")
-        raise
-
-def update_package_manifest(doc: minidom.Document, image_filenames: list[str], 
-                          manifest: minidom.Element) -> None:
-    """
-    Update package manifest with image items, ensuring proper media types.
-    """
-    for i, image_filename in enumerate(image_filenames):
-        item = doc.createElement('item')
-        item.setAttribute('id', f"image-{i:05d}")
-        item.setAttribute('href', f"images/{image_filename}")
-        
-        # Set appropriate media type based on file extension
-        ext = Path(image_filename).suffix.lower()
-        if ext in ['.jpg', '.jpeg']:
-            media_type = 'image/jpeg'
-        elif ext == '.png':
-            media_type = 'image/png'
-        elif ext == '.gif':
-            media_type = 'image/gif'
-        else:
-            print(f"Warning: Unsupported image type {ext} for {image_filename}")
-            continue
-            
-        item.setAttribute('media-type', media_type)
-        manifest.appendChild(item)
-        
 # Images marker extracted from the first page are named "_page_0_..."
 FIRST_PAGE_IMAGE_REF = r'!\[[^\]]*\]\(_page_0_[^)]*\)'
 
@@ -499,11 +448,7 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
         if drop_first_page_images:
             all_image_filenames = [f for f in all_image_filenames if not f.startswith("_page_0_")]
 
-        # First process all chapters and images
         images_dir = Path(work_dir) / 'images'
-        epub_images_dir = Path(work_dir) / 'epub_images'
-        processed_images = {}  # Store processed image data
-        all_referenced_images = set()
 
         print("\nProcessing chapters and collecting image references...")
         contents = []
@@ -511,37 +456,11 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
             content = (Path(work_dir) / chapter["markdown"]).read_text(encoding='utf-8')
             if drop_first_page_images:
                 content = re.sub(FIRST_PAGE_IMAGE_REF, '', content)
-            content, chapter_images = process_markdown_for_images(content, Path(work_dir))
+            content, _ = process_markdown_for_images(content, Path(work_dir))
             contents.append(content)
-            all_referenced_images.update(chapter_images)
         parts, toc = build_book("\n\n".join(contents), title)
 
-        # Process and optimize images
-        print("\nProcessing and optimizing images...")
-        if images_dir.exists() and all_referenced_images:
-            epub_images_dir.mkdir(exist_ok=True)
-            
-            for image in all_referenced_images:
-                src_path = images_dir / image
-                if src_path.exists():
-                    try:
-                        dest_path = epub_images_dir / image
-                        copy_and_optimize_image(src_path, dest_path)
-                        
-                        # Store processed image data
-                        with open(dest_path, "rb") as f:
-                            processed_images[image] = f.read()
-                    except Exception as e:
-                        print(f"Warning: Failed to process image {image}: {e}")
-                else:
-                    print(f"Warning: Referenced image not found: {src_path}")
-            
-            # Cleanup temporary directory
-            import shutil
-            shutil.rmtree(epub_images_dir, ignore_errors=True)
-
         if cover:
-            processed_images["cover.jpg"] = cover.jpeg
             all_image_filenames.append("cover.jpg")
             json_data["cover_image"] = "cover.jpg"
 
@@ -582,11 +501,10 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
                     zipfile.ZIP_DEFLATED
                 )
 
-            # Write processed images
-            if processed_images:
-                print(f"Writing {len(processed_images)} processed images...")
-                for image_name, image_data in processed_images.items():
-                    epub.writestr(f"OPS/images/{image_name}", image_data, zipfile.ZIP_DEFLATED)
+            # Pictures are already compressed for the book, so copy them as they are
+            for image in all_image_filenames:
+                data = cover.jpeg if cover and image == "cover.jpg" else (images_dir / image).read_bytes()
+                epub.writestr(f"OPS/images/{image}", data, zipfile.ZIP_DEFLATED)
 
             # Write TOC files
             print("Writing table of contents...")
@@ -603,14 +521,6 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
                 ),
                 zipfile.ZIP_DEFLATED
             )
-
-            # Copy remaining images that weren't referenced in markdown
-            remaining_images = set(all_image_filenames) - set(processed_images.keys())
-            if remaining_images and os.path.exists(images_dir):
-                print(f"Writing {len(remaining_images)} additional images...")
-                for image in remaining_images:
-                    with open(os.path.join(images_dir, image), "rb") as f:
-                        epub.writestr(f"OPS/images/{image}", f.read(), zipfile.ZIP_DEFLATED)
 
             # Copy CSS files; write a default style.css for any that are missing
             default_css_content = b"""body { font-family: serif; line-height: 1.5; margin: 5%; }
