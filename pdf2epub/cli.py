@@ -8,10 +8,11 @@ from pathlib import Path
 import torch
 
 from . import mark2epub, pdf2md
+from .metadata import make_identifier, read_pdf_metadata
                 
 
 
-def convert_to_epub_file(pdf_path: Path, max_pages: int, start_page: int) -> Path:
+def convert_to_epub_file(pdf_path: Path, metadata: dict, max_pages: int, start_page: int) -> Path:
     """
     Convert one PDF into an EPUB next to it. Intermediate files live in a
     temporary directory that is removed afterwards.
@@ -28,7 +29,7 @@ def convert_to_epub_file(pdf_path: Path, max_pages: int, start_page: int) -> Pat
         pdf2md.convert_pdf(str(pdf_path), work_dir, max_pages, start_page)
 
         print("Converting Markdown to EPUB...")
-        mark2epub.convert_to_epub(work_dir, temp_epub)
+        mark2epub.convert_to_epub(work_dir, temp_epub, metadata)
 
         try:
             shutil.copyfile(temp_epub, partial_path)
@@ -77,13 +78,26 @@ def main():
     queue = pdf2md.add_pdfs_to_queue(input_path)
     print(f"Found {len(queue)} PDF files to process")
     
-    # Process each PDF
     failed = []
+
+    # Ask for all metadata first, so the slow conversions run unattended
+    jobs = []
     for pdf_path in queue:
+        print(f"\nMetadata for: {pdf_path.name}")
+        try:
+            metadata = mark2epub.get_metadata_from_user(
+                read_pdf_metadata(pdf_path), make_identifier(pdf_path)
+            )
+            jobs.append((pdf_path, metadata))
+        except Exception as e:
+            print(f"Error processing {pdf_path.name}: {str(e)}", file=sys.stderr)
+            failed.append(pdf_path.name)
+
+    for pdf_path, metadata in jobs:
         print(f"\nProcessing: {pdf_path.name}")
         
         try:
-            epub_path = convert_to_epub_file(pdf_path, args.max_pages, args.start_page)
+            epub_path = convert_to_epub_file(pdf_path, metadata, args.max_pages, args.start_page)
             print(f"EPUB saved to: {epub_path}")
         except Exception as e:
             print(f"Error processing {pdf_path.name}: {str(e)}", file=sys.stderr)

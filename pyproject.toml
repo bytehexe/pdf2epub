@@ -30,6 +30,7 @@ dependencies = [
     # own constraints govern the resolved versions (notably Pillow<11).
     "torch",
     "pillow",
+    "pypdfium2",
     "regex",
 ]
 

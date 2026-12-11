@@ -15,6 +15,14 @@ with the original:
 - File names containing dots (`report.v2.pdf`) keep their full name in the
   table of contents.
 
+**Metadata**
+- All questions are asked before the conversion starts (for a directory: for all
+  PDFs first), so you can leave it running afterwards.
+- Title, author and publication date default to what the PDF itself says. The
+  date is the one the PDF file was created.
+- You are no longer asked for a unique identifier. It is derived from the PDF's
+  content, so converting the same file again gives the same ID.
+
 **Command line**
 - The output directory argument, `--skip-md` and `--skip-epub` are gone.
 - You are no longer asked to review the Markdown before conversion.
@@ -165,8 +173,9 @@ Convert all PDFs in a directory:
 pdf2epub input_directory/
 ```
 
-Each conversion prompts interactively for metadata (title, author, language,
-and so on; press Enter to accept each default). It therefore needs a terminal —
+Before converting, `pdf2epub` prompts for metadata (title, author, language,
+and so on; press Enter to accept each default). Title, author and date default to
+the values stored in the PDF, if it has them. It therefore needs a terminal —
 run it non-interactively and it will fail with `EOFError`.
 
 ### Advanced Options

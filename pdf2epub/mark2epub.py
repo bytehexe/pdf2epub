@@ -7,6 +7,7 @@ from PIL import Image
 import regex as re
 from pathlib import Path
 from datetime import datetime, timezone
+import uuid
 from typing import Dict, Optional
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
@@ -17,24 +18,29 @@ def get_user_input(prompt: str, default: str = "") -> str:
     user_input = input(f"{prompt} [{default}]: ").strip()
     return user_input if user_input else default
 
-def get_metadata_from_user() -> Dict:
-    """Interactively collect metadata from the user."""
+def get_metadata_from_user(defaults: Optional[Dict] = None, identifier: Optional[str] = None) -> Dict:
+    """
+    Interactively collect metadata from the user.
+
+    Args:
+        defaults: Dublin Core fields to offer instead of the generic defaults
+        identifier: Unique book identifier; a random one is generated if omitted
+    """
+    defaults = defaults or {}
     print("\nPlease provide the following metadata for your EPUB (press Enter to use default value):")
     
     fields = {
         "dc:title": ("Title", "Untitled Document"),
         "dc:creator": ("Author(s)", "Unknown Author"),
-        "dc:identifier": ("Unique Identifier", f"id-{datetime.now().strftime('%Y%m%d%H%M%S')}"),
         "dc:language": ("Language (e.g., en, de, fr)", "en"),
         "dc:rights": ("Rights", "All rights reserved"),
         "dc:publisher": ("Publisher", "PDF2EPUB"),
         "dc:date": ("Publication Date (YYYY-MM-DD)", datetime.now().strftime("%Y-%m-%d")),
     }
     
-    updated_metadata = {}
+    updated_metadata = {"dc:identifier": identifier or f"urn:uuid:{uuid.uuid4()}"}
     for key, (prompt, default) in fields.items():
-        value = get_user_input(prompt, default)
-        updated_metadata[key] = value
+        updated_metadata[key] = get_user_input(prompt, defaults.get(key, default))
         
     return {
         "metadata": updated_metadata,
@@ -444,7 +450,7 @@ def get_chapter_XML(work_dir: str, md_filename: str, css_filenames: list[str], c
 
 
 
-def convert_to_epub(markdown_dir: Path, epub_path: Path) -> None:
+def convert_to_epub(markdown_dir: Path, epub_path: Path, metadata: Optional[Dict] = None) -> None:
     """
     Convert markdown files and images to EPUB format.
     """
@@ -454,9 +460,9 @@ def convert_to_epub(markdown_dir: Path, epub_path: Path) -> None:
     if not list(markdown_dir.glob('*.md')):
         raise ValueError(f"No markdown files found in: {markdown_dir}")
     
-    main([str(markdown_dir), str(epub_path)])
+    main([str(markdown_dir), str(epub_path)], metadata)
 
-def main(args):
+def main(args, metadata: Optional[Dict] = None):
     if len(args) < 2:
         print("\nUsage:\n    python md2epub.py <markdown_directory> <output_file.epub>")
         exit(1)
@@ -468,7 +474,7 @@ def main(args):
     css_dir = os.path.join(work_dir, 'css/')
 
     try:
-        json_data = get_metadata_from_user()
+        json_data = metadata or get_metadata_from_user()
 
         # One chapter per markdown file
         for md_file in sorted(f for f in os.listdir(work_dir) if f.endswith('.md')):
