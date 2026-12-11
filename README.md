@@ -21,6 +21,9 @@ with the original:
   PDFs first), so you can leave it running afterwards.
 - Title, author and publication date default to what the PDF itself says. The
   date is the one the PDF file was created.
+- The language is detected from the text (English, German or French) and
+  offered as the default. If that isn't clear, as with scans without a text
+  layer, the default stays `en`.
 - You are no longer asked for a unique identifier. It is derived from the PDF's
   content, so converting the same file again gives the same ID.
 - A language or date in the wrong format (such as `German` instead of `de`) is
