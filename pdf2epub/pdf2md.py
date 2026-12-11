@@ -142,6 +142,8 @@ def convert_pdf(
         raise
 
     
+PDF_SUFFIXES = (".pdf", ".PDF")
+
 def add_pdfs_to_queue(input_path: Path) -> list[Path]:
     """
     Add PDF files to the processing queue.
@@ -151,7 +153,7 @@ def add_pdfs_to_queue(input_path: Path) -> list[Path]:
     queue = []
     
     if input_path.is_dir():
-        pdfs = list(input_path.glob('*.pdf'))
+        pdfs = sorted(p for p in input_path.iterdir() if p.suffix in PDF_SUFFIXES and p.is_file())
         if not pdfs:
             print(f"No PDF files found in directory: {input_path}", file=sys.stderr)
             sys.exit(1)
@@ -160,8 +162,8 @@ def add_pdfs_to_queue(input_path: Path) -> list[Path]:
         if not input_path.is_file():
             print(f"Error: Input file does not exist: {input_path}", file=sys.stderr)
             sys.exit(1)
-        if input_path.suffix.lower() != '.pdf':
-            print(f"Error: Input file must be a PDF: {input_path}", file=sys.stderr)
+        if input_path.suffix not in PDF_SUFFIXES:
+            print(f"Error: Input file must end in .pdf or .PDF: {input_path}", file=sys.stderr)
             sys.exit(1)
         queue.append(input_path)
         

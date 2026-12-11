@@ -120,6 +120,7 @@ def test_identifier_is_generated_and_stable_per_pdf(monkeypatch, books, scratch,
 
     run(monkeypatch, first)
     original = identifier(books / "first.epub")
+    (books / "first.epub").unlink()  # otherwise it asks before overwriting
     run(monkeypatch, first)
     run(monkeypatch, second)
 

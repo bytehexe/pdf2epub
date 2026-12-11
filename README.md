@@ -11,7 +11,10 @@ with the original:
 **Output**
 - You get a single `book.epub` next to `book.pdf`. The Markdown, images and
   JSON files are only temporary and are deleted after each conversion.
-- An existing `book.epub` is replaced, but only once the new one is complete.
+- You are asked before an existing `book.epub` is replaced (default: no), and it
+  is only replaced once the new one is complete.
+- Only files ending in `.pdf` or `.PDF` are converted; a directory now includes
+  `.PDF` files too.
 
 **Metadata**
 - All questions are asked before the conversion starts (for a directory: for all

@@ -13,14 +13,26 @@ from .metadata import make_identifier, read_pdf_metadata
                 
 
 
+def get_epub_path(pdf_path: Path) -> Path:
+    """The EPUB of a PDF is written next to it."""
+    return pdf_path.parent / f"{pdf_path.stem}.epub"
+
+
+def confirm_overwrite(path: Path) -> bool:
+    """Ask before replacing an existing file. Anything but yes means no."""
+    answer = input(f"{path} already exists. Overwrite? [y/N]: ")
+    return answer.strip().lower() in ("y", "yes")
+
+
 def convert_to_epub_file(pdf_path: Path, metadata: dict, max_pages: int, start_page: int) -> Path:
     """
     Convert one PDF into an EPUB next to it. Intermediate files live in a
     temporary directory that is removed afterwards.
     """
-    epub_path = pdf_path.parent / f"{pdf_path.stem}.epub"
+    epub_path = get_epub_path(pdf_path)
     # Copied next to the target first, so that the final rename is atomic.
-    partial_path = epub_path.with_name(f"{epub_path.name}.part")
+    # The process ID keeps the name from clashing with someone else's file.
+    partial_path = epub_path.with_name(f".{epub_path.name}.{os.getpid()}.part")
 
     with tempfile.TemporaryDirectory(prefix="pdf2epub-") as temp_dir:
         work_dir = Path(temp_dir) / pdf_path.stem
@@ -81,11 +93,19 @@ def main():
     
     failed = []
 
-    # Ask for all metadata first, so the slow conversions run unattended
+    # Ask all questions first, so the slow conversions run unattended
     jobs = []
+    targets = set()
     for pdf_path in queue:
-        print(f"\nMetadata for: {pdf_path.name}")
+        print(f"\nQuestions for: {pdf_path.name}")
         try:
+            epub_path = get_epub_path(pdf_path)
+            if epub_path in targets:
+                raise ValueError(f"{epub_path.name} is already made from another PDF in this run")
+            targets.add(epub_path)
+            if epub_path.exists() and not confirm_overwrite(epub_path):
+                print(f"Skipped: {pdf_path.name}")
+                continue
             metadata = mark2epub.get_metadata_from_user(
                 read_pdf_metadata(pdf_path), make_identifier(pdf_path)
             )
