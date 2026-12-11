@@ -3,12 +3,10 @@ import os
 from xml.dom import minidom
 import zipfile
 import sys
-import json
 from PIL import Image
 import regex as re
 from pathlib import Path
 from datetime import datetime, timezone
-import subprocess
 from typing import Dict, Optional
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
@@ -19,23 +17,18 @@ def get_user_input(prompt: str, default: str = "") -> str:
     user_input = input(f"{prompt} [{default}]: ").strip()
     return user_input if user_input else default
 
-def get_metadata_from_user(existing_metadata: Optional[Dict] = None) -> Dict:
-    """Interactively collect metadata from user with defaults from existing metadata."""
-    if existing_metadata is None:
-        existing_metadata = {}
-    
-    metadata = existing_metadata.get("metadata", {})
-    
+def get_metadata_from_user() -> Dict:
+    """Interactively collect metadata from the user."""
     print("\nPlease provide the following metadata for your EPUB (press Enter to use default value):")
     
     fields = {
-        "dc:title": ("Title", metadata.get("dc:title", "Untitled Document")),
-        "dc:creator": ("Author(s)", metadata.get("dc:creator", "Unknown Author")),
-        "dc:identifier": ("Unique Identifier", metadata.get("dc:identifier", f"id-{datetime.now().strftime('%Y%m%d%H%M%S')}")),
-        "dc:language": ("Language (e.g., en, de, fr)", metadata.get("dc:language", "en")),
-        "dc:rights": ("Rights", metadata.get("dc:rights", "All rights reserved")),
-        "dc:publisher": ("Publisher", metadata.get("dc:publisher", "PDF2EPUB")),
-        "dc:date": ("Publication Date (YYYY-MM-DD)", metadata.get("dc:date", datetime.now().strftime("%Y-%m-%d")))
+        "dc:title": ("Title", "Untitled Document"),
+        "dc:creator": ("Author(s)", "Unknown Author"),
+        "dc:identifier": ("Unique Identifier", f"id-{datetime.now().strftime('%Y%m%d%H%M%S')}"),
+        "dc:language": ("Language (e.g., en, de, fr)", "en"),
+        "dc:rights": ("Rights", "All rights reserved"),
+        "dc:publisher": ("Publisher", "PDF2EPUB"),
+        "dc:date": ("Publication Date (YYYY-MM-DD)", datetime.now().strftime("%Y-%m-%d")),
     }
     
     updated_metadata = {}
@@ -45,41 +38,10 @@ def get_metadata_from_user(existing_metadata: Optional[Dict] = None) -> Dict:
         
     return {
         "metadata": updated_metadata,
-        "default_css": existing_metadata.get("default_css", ["style.css"]),
-        "chapters": existing_metadata.get("chapters", []),
-        "cover_image": existing_metadata.get("cover_image", None)
+        "default_css": ["style.css"],
+        "chapters": [],
+        "cover_image": None
     }
-
-def review_markdown(markdown_path: Path) -> tuple[bool, str]:
-    """Ask user if they want to review the markdown file."""
-    content = markdown_path.read_text(encoding='utf-8')
-    
-    while True:
-        response = input("\nWould you like to review the markdown file before conversion? (y/n): ").lower()
-        if response in ['y', 'yes']:
-            try:
-                if sys.platform == 'darwin':
-                    subprocess.run(['open', str(markdown_path)], check=True)
-                elif os.name == 'posix':
-                    subprocess.run(['xdg-open', str(markdown_path)], check=True)
-                else:
-                    os.startfile(str(markdown_path))
-                
-                while True:
-                    proceed = input("\nPress Enter when you're done editing (or 'q' to abort): ").lower()
-                    if proceed == 'q':
-                        return False, content
-                    elif proceed == '':
-                        updated_content = markdown_path.read_text(encoding='utf-8')
-                        return True, updated_content
-            except Exception as e:
-                print(f"\nError opening markdown file: {e}")
-                print("Proceeding with conversion...")
-                return True, content
-        elif response in ['n', 'no']:
-            return True, content
-        else:
-            print("Please enter 'y' or 'n'")
 
 def build_image_lookup(images_dir: Path) -> dict:
     """Build a {lowercase_name: actual_path} map for O(1) case-insensitive lookups."""
@@ -228,7 +190,7 @@ def get_packageOPF_XML(md_filenames=[], image_filenames=[], css_filenames=[], de
     for i,md_filename in enumerate(md_filenames):
         x = doc.createElement('item')
         x.setAttribute('id',"s{:05d}".format(i))
-        x.setAttribute('href', quote("s{:05d}-{}.xhtml".format(i, md_filename.split(".")[0])))
+        x.setAttribute('href', quote("s{:05d}-{}.xhtml".format(i, Path(md_filename).stem)))
         x.setAttribute('media-type',"application/xhtml+xml")
         manifest.appendChild(x)
 
@@ -358,7 +320,7 @@ def get_TOC_XML(default_css_filenames, markdown_filenames):
     toc_xhtml += """</head>\n<body>\n"""
     toc_xhtml += """<nav epub:type="toc" role="doc-toc" id="toc">\n<h2>Contents</h2>\n<ol epub:type="list">"""
     for i,md_filename in enumerate(markdown_filenames):
-        stem = md_filename.split(".")[0]
+        stem = Path(md_filename).stem
         href = quote("s{:05d}-{}.xhtml".format(i, stem))
         toc_xhtml += """<li><a href="{}">{}</a></li>""".format(href, xml_escape(stem))
     toc_xhtml += """</ol>\n</nav>\n</body>\n</html>"""
@@ -379,7 +341,7 @@ def get_TOCNCX_XML(markdown_filenames, uid="", title=""):
     toc_ncx += """<docTitle><text>{}</text></docTitle>\n""".format(xml_escape(title))
     toc_ncx += """<navMap>\n"""
     for i,md_filename in enumerate(markdown_filenames):
-        stem = md_filename.split(".")[0]
+        stem = Path(md_filename).stem
         src = quote("s{:05d}-{}.xhtml".format(i, stem))
         toc_ncx += """<navPoint id="navpoint-{}" playOrder="{}">\n""".format(i, i + 1)
         toc_ncx += """<navLabel>\n<text>{}</text>\n</navLabel>""".format(xml_escape(stem))
@@ -482,7 +444,7 @@ def get_chapter_XML(work_dir: str, md_filename: str, css_filenames: list[str], c
 
 
 
-def convert_to_epub(markdown_dir: Path, output_path: Path) -> None:
+def convert_to_epub(markdown_dir: Path, epub_path: Path) -> None:
     """
     Convert markdown files and images to EPUB format.
     """
@@ -492,8 +454,6 @@ def convert_to_epub(markdown_dir: Path, output_path: Path) -> None:
     if not list(markdown_dir.glob('*.md')):
         raise ValueError(f"No markdown files found in: {markdown_dir}")
     
-    # Generate EPUB file
-    epub_path = markdown_dir / f"{markdown_dir.name}.epub"
     main([str(markdown_dir), str(epub_path)])
 
 def main(args):
@@ -508,39 +468,11 @@ def main(args):
     css_dir = os.path.join(work_dir, 'css/')
 
     try:
-        # Reading/Creating the JSON file containing the description of the eBook
-        description_path = os.path.join(work_dir, "description.json")
-        existing_metadata = {}
-        
-        if os.path.exists(description_path):
-            with open(description_path, 'r', encoding='utf-8') as f:
-                existing_metadata = json.load(f)
-        
-        # Get metadata from user
-        json_data = get_metadata_from_user(existing_metadata)
-        
-        # Find all markdown files if not already in metadata
-        if not json_data["chapters"]:
-            markdown_files = [f for f in os.listdir(work_dir) if f.endswith('.md')]
-            for md_file in sorted(markdown_files):
-                json_data["chapters"].append({
-                    "markdown": md_file,
-                    "css": ""
-                })
-        
-        # Save the updated description.json
-        with open(description_path, 'w', encoding='utf-8') as f:
-            json.dump(json_data, f, indent=2)
-        
-        # Review markdown files and store updated content
-        chapter_contents = {}
-        for chapter in json_data["chapters"]:
-            md_path = Path(work_dir) / chapter["markdown"]
-            should_continue, content = review_markdown(md_path)
-            if not should_continue:
-                print("\nConversion aborted by user.")
-                return
-            chapter_contents[chapter["markdown"]] = content
+        json_data = get_metadata_from_user()
+
+        # One chapter per markdown file
+        for md_file in sorted(f for f in os.listdir(work_dir) if f.endswith('.md')):
+            json_data["chapters"].append({"markdown": md_file, "css": ""})
 
         # Get title and author
         title = json_data["metadata"].get("dc:title", "Untitled Document")
@@ -575,8 +507,7 @@ def main(args):
             chapter_xhtml, chapter_images = get_chapter_XML(
                 work_dir, 
                 chapter["markdown"], 
-                css_files,
-                content=chapter_contents[chapter["markdown"]]
+                css_files
             )
             chapter_data[chapter["markdown"]] = chapter_xhtml
             all_referenced_images.update(chapter_images)
@@ -634,7 +565,7 @@ def main(args):
             for i, chapter in enumerate(json_data["chapters"]):
                 print(f"  Writing chapter {i+1}/{len(json_data['chapters'])}: {chapter['markdown']}")
                 epub.writestr(
-                    f"OPS/s{i:05d}-{chapter['markdown'].split('.')[0]}.xhtml",
+                    f"OPS/s{i:05d}-{Path(chapter['markdown']).stem}.xhtml",
                     chapter_data[chapter["markdown"]].encode('utf-8'),
                     zipfile.ZIP_DEFLATED
                 )

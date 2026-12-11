@@ -1,6 +1,32 @@
 # PDF2EPUB 📚
 
-Convert PDF files to nicely structured Markdown and EPUB format with intelligent layout detection.
+Convert PDF files to nicely structured EPUB books with intelligent layout detection.
+
+## 🍴 Changes in this fork
+
+This is [bytehexe/pdf2epub](https://github.com/bytehexe/pdf2epub), a fork of
+[overcuriousity/pdf2epub](https://github.com/overcuriousity/pdf2epub). Compared
+with the original:
+
+**Output**
+- You get a single `book.epub` next to `book.pdf`. The Markdown, images and
+  JSON files are only temporary and are deleted after each conversion.
+- An existing `book.epub` is replaced, but only once the new one is complete.
+- File names containing dots (`report.v2.pdf`) keep their full name in the
+  table of contents.
+
+**Command line**
+- The output directory argument, `--skip-md` and `--skip-epub` are gone.
+- You are no longer asked to review the Markdown before conversion.
+
+**Installation**
+- `pdf2epub` is an installable package with a `pdf2epub` command, replacing
+  `python main.py`. Install this fork with:
+  ```bash
+  pipx install git+https://github.com/bytehexe/pdf2epub.git
+  ```
+- This fork publishes no container images. Build the Docker image yourself; the
+  published `ghcr.io/overcuriousity/pdf2epub` images don't contain these changes.
 
 ## ✨ Features
 
@@ -8,7 +34,7 @@ Convert PDF files to nicely structured Markdown and EPUB format with intelligent
 - 🔍 Advanced text extraction and OCR capabilities
 - 📊 Table detection and formatting
 - 🖼️ Image extraction and optimization
-- 📝 Clean markdown output with preserved structure
+- 📝 Preserved document structure
 - 📱 EPUB generation with customizable styling
 - 🌍 Multi-language support
 - 🚀 GPU acceleration support (NVIDIA & AMD)
@@ -48,7 +74,7 @@ Without these headers the install fails with
 installs it into its own isolated environment and puts it on your PATH:
 
 ```bash
-pipx install git+https://github.com/overcuriousity/pdf2epub.git
+pipx install git+https://github.com/bytehexe/pdf2epub.git
 ```
 
 Or from a local clone:
@@ -123,11 +149,7 @@ docker run -it --rm \
   pdf2epub input.pdf
 ```
 
-`-it` is required for EPUB generation because metadata is prompted
-interactively; with `--skip-epub` it can run non-interactively.
-
-Tagged releases are also published to
-`ghcr.io/overcuriousity/pdf2epub` by the Docker workflow.
+`-it` is required because metadata is prompted interactively.
 
 ## 🚀 Usage
 
@@ -143,21 +165,18 @@ Convert all PDFs in a directory:
 pdf2epub input_directory/
 ```
 
-EPUB generation prompts interactively for metadata (title, author, language,
+Each conversion prompts interactively for metadata (title, author, language,
 and so on; press Enter to accept each default). It therefore needs a terminal —
-run it non-interactively and it will fail with `EOFError`. Use `--skip-epub` to
-produce only markdown without any prompts.
+run it non-interactively and it will fail with `EOFError`.
 
 ### Advanced Options
 
 ```bash
-pdf2epub [input_path] [output_path] [options]
+pdf2epub [input_path] [options]
 
 Options:
   --max-pages INT          Maximum number of pages to process
   --start-page INT         Page number to start from
-  --skip-epub              Skip EPUB generation, only create markdown
-  --skip-md                Skip markdown generation, use existing markdown files
 ```
 
 If `input_path` is omitted, all PDFs in `./input/` are processed.
@@ -169,23 +188,14 @@ Process a specific range of pages:
 pdf2epub book.pdf --start-page 10 --max-pages 50
 ```
 
-Convert to markdown only:
-```bash
-pdf2epub thesis.pdf --skip-epub
-```
+### Output
 
-### Output Structure
+Each EPUB is written next to its PDF, under the same name:
 
 ```
-output_directory/
-├── document_name/
-│   ├── document_name.md
-│   ├── document_name.epub
-│   ├── document_name_metadata.json
-│   └── images/
-│       ├── image1.png
-│       ├── image2.jpg
-│       └── ...
+books/
+├── document_name.pdf
+└── document_name.epub
 ```
 
 ## 🤝 Contributing
@@ -204,7 +214,7 @@ Please ensure your code follows the existing style and includes appropriate test
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/overcuriousity/pdf2epub.git
+git clone https://github.com/bytehexe/pdf2epub.git
 cd pdf2epub
 ```
 
@@ -219,6 +229,8 @@ venv\Scripts\activate     # Windows
 ```bash
 pip install -e .
 ```
+
+With [hatch](https://hatch.pypa.io/), run the tests with `hatch test`.
 
 The console script is defined as `pdf2epub.cli:main`. To run the CLI from a
 source checkout without installing the entry point, use

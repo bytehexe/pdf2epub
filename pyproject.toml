@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pdf2epub"
 version = "0.1.0"
-description = "Convert PDF files to structured Markdown and EPUB with layout detection"
+description = "Convert PDF files to EPUB with layout detection"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

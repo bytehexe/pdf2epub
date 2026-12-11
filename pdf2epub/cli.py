@@ -1,11 +1,42 @@
 import argparse
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import torch
 
 from . import mark2epub, pdf2md
                 
+
+
+def convert_to_epub_file(pdf_path: Path, max_pages: int, start_page: int) -> Path:
+    """
+    Convert one PDF into an EPUB next to it. Intermediate files live in a
+    temporary directory that is removed afterwards.
+    """
+    epub_path = pdf_path.parent / f"{pdf_path.stem}.epub"
+    # Copied next to the target first, so that the final rename is atomic.
+    partial_path = epub_path.with_name(f"{epub_path.name}.part")
+
+    with tempfile.TemporaryDirectory(prefix="pdf2epub-") as temp_dir:
+        work_dir = Path(temp_dir) / pdf_path.stem
+        temp_epub = Path(temp_dir) / epub_path.name
+
+        print("Converting PDF to Markdown...")
+        pdf2md.convert_pdf(str(pdf_path), work_dir, max_pages, start_page)
+
+        print("Converting Markdown to EPUB...")
+        mark2epub.convert_to_epub(work_dir, temp_epub)
+
+        try:
+            shutil.copyfile(temp_epub, partial_path)
+            os.replace(partial_path, epub_path)
+        finally:
+            partial_path.unlink(missing_ok=True)
+
+    return epub_path
 
 
 def main():
@@ -17,19 +48,13 @@ def main():
         print("CUDA is not available. Using CPU for processing.")
         
     parser = argparse.ArgumentParser(
-        description='Convert PDF files to EPUB format via Markdown'
+        description='Convert PDF files to EPUB. Each EPUB is written next to its PDF.'
     )
     parser.add_argument(
         'input_path',
         nargs='?',
         type=str,
         help='Path to input PDF file or directory (default: ./input/*.pdf)'
-    )
-    parser.add_argument(
-        'output_path',
-        nargs='?',
-        type=str,
-        help='Path to output directory (default: directory named after PDF)'
     )
     parser.add_argument(
         '--max-pages',
@@ -43,17 +68,6 @@ def main():
         default=None,
         help='Page number to start from'
     )
-    parser.add_argument(
-        '--skip-epub',
-        action='store_true',
-        help='Skip EPUB generation, only create markdown'
-    )
-    parser.add_argument(
-        '--skip-md',
-        action='store_true',
-        help='Skip markdown generation, use existing markdown files'
-    )
-    
     args = parser.parse_args()
     
     # Get input path
@@ -68,42 +82,12 @@ def main():
     for pdf_path in queue:
         print(f"\nProcessing: {pdf_path.name}")
         
-        # Get output directory for this PDF
-        if args.output_path:
-            output_path = Path(args.output_path)
-            markdown_dir = output_path / pdf_path.stem
-        else:
-            markdown_dir = pdf2md.get_default_output_dir(pdf_path)
-            output_path = markdown_dir.parent
-            
         try:
-            # Check if markdown directory exists when skipping MD generation
-            if args.skip_md:
-                if not markdown_dir.exists():
-                    print(f"Error: Markdown directory not found: {markdown_dir}", file=sys.stderr)
-                    failed.append(pdf_path.name)
-                    continue
-                print(f"Using existing markdown files from: {markdown_dir}")
-                
-            # Convert PDF to Markdown unless skipped
-            if not args.skip_md:
-                print("Converting PDF to Markdown...")
-                pdf2md.convert_pdf(
-                    str(pdf_path),
-                    markdown_dir,
-                    args.max_pages,
-                    args.start_page,
-                )
-            
-            # Convert Markdown to EPUB unless skipped
-            if not args.skip_epub:
-                print("Converting Markdown to EPUB...")
-                mark2epub.convert_to_epub(markdown_dir, output_path)
-                
+            epub_path = convert_to_epub_file(pdf_path, args.max_pages, args.start_page)
+            print(f"EPUB saved to: {epub_path}")
         except Exception as e:
             print(f"Error processing {pdf_path.name}: {str(e)}", file=sys.stderr)
             failed.append(pdf_path.name)
-            continue
 
     if failed:
         print(

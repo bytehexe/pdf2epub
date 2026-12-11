@@ -4,13 +4,6 @@ import json
 from PIL import Image
 import io
 
-def get_default_output_dir(input_path: Path) -> Path:
-    """
-    Generate default output directory path based on input PDF path.
-    Creates a directory with same name as PDF (without extension) next to the PDF.
-    """
-    return input_path.parent / input_path.stem
-
 def get_default_input_dir() -> Path:
     """
     Get default input directory (./input) relative to current working directory.
