@@ -23,6 +23,13 @@ with the original:
 - You are no longer asked for a unique identifier. It is derived from the PDF's
   content, so converting the same file again gives the same ID.
 
+**Cover**
+- Reading apps show a cover: a picture of the PDF's first page.
+- If that page is just a picture (a typical cover or scanned page), it also
+  replaces the generated title page as the first page of the book. Otherwise the
+  title page with title and author stays.
+- The cover always comes from page 1, also with `--start-page`.
+
 **Command line**
 - The output directory argument, `--skip-md` and `--skip-epub` are gone.
 - You are no longer asked to review the Markdown before conversion.

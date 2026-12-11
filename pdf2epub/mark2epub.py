@@ -13,6 +13,8 @@ from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 import latex2mathml.converter
 
+from .cover import Cover
+
 def get_user_input(prompt: str, default: str = "") -> str:
     """Get user input with a default value."""
     user_input = input(f"{prompt} [{default}]: ").strip()
@@ -131,6 +133,9 @@ def update_package_manifest(doc: minidom.Document, image_filenames: list[str],
         item.setAttribute('media-type', media_type)
         manifest.appendChild(item)
         
+# Images marker extracted from the first page are named "_page_0_..."
+FIRST_PAGE_IMAGE_REF = r'!\[[^\]]*\]\(_page_0_[^)]*\)'
+
 def get_all_filenames(the_dir, extensions=[]):
     if not os.path.exists(the_dir):
         return []
@@ -312,6 +317,22 @@ p {{
 </body>
 </html>"""
 
+def get_picture_coverpage_XML(title):
+    """Cover page that shows the cover image."""
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+<head>
+<title>Cover Page</title>
+<style type="text/css">
+body {{ margin: 0; padding: 0; text-align: center; }}
+img {{ max-width: 100%; max-height: 100%; height: auto; }}
+</style>
+</head>
+<body>
+    <div><img src="images/cover.jpg" alt="{xml_escape(title, {'"': '&quot;'})}"/></div>
+</body>
+</html>"""
+
 def get_TOC_XML(default_css_filenames, markdown_filenames):
     ## Returns the XML data for the TOC.xhtml file
 
@@ -450,7 +471,8 @@ def get_chapter_XML(work_dir: str, md_filename: str, css_filenames: list[str], c
 
 
 
-def convert_to_epub(markdown_dir: Path, epub_path: Path, metadata: Optional[Dict] = None) -> None:
+def convert_to_epub(markdown_dir: Path, epub_path: Path, metadata: Optional[Dict] = None,
+                    cover: Optional[Cover] = None) -> None:
     """
     Convert markdown files and images to EPUB format.
     """
@@ -460,9 +482,9 @@ def convert_to_epub(markdown_dir: Path, epub_path: Path, metadata: Optional[Dict
     if not list(markdown_dir.glob('*.md')):
         raise ValueError(f"No markdown files found in: {markdown_dir}")
     
-    main([str(markdown_dir), str(epub_path)], metadata)
+    main([str(markdown_dir), str(epub_path)], metadata, cover)
 
-def main(args, metadata: Optional[Dict] = None):
+def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
     if len(args) < 2:
         print("\nUsage:\n    python md2epub.py <markdown_directory> <output_file.epub>")
         exit(1)
@@ -495,6 +517,13 @@ def main(args, metadata: Optional[Dict] = None):
         
         all_image_filenames = get_all_filenames(images_dir, extensions=["gif", "jpg", "jpeg", "png"])
 
+        # If the cover is the whole first page, the pictures marker extracted
+        # from that page would repeat it. A page with text is a scan whose
+        # pictures belong to the text, so those stay.
+        drop_first_page_images = bool(cover and cover.is_picture and not cover.has_text)
+        if drop_first_page_images:
+            all_image_filenames = [f for f in all_image_filenames if not f.startswith("_page_0_")]
+
         # First process all chapters and images
         images_dir = Path(work_dir) / 'images'
         epub_images_dir = Path(work_dir) / 'epub_images'
@@ -510,10 +539,14 @@ def main(args, metadata: Optional[Dict] = None):
                 css_files.append(chapter["css"])
                 
             # Process chapter content
+            content = (Path(work_dir) / chapter["markdown"]).read_text(encoding='utf-8')
+            if drop_first_page_images:
+                content = re.sub(FIRST_PAGE_IMAGE_REF, '', content)
             chapter_xhtml, chapter_images = get_chapter_XML(
-                work_dir, 
-                chapter["markdown"], 
-                css_files
+                work_dir,
+                chapter["markdown"],
+                css_files,
+                content=content
             )
             chapter_data[chapter["markdown"]] = chapter_xhtml
             all_referenced_images.update(chapter_images)
@@ -542,6 +575,11 @@ def main(args, metadata: Optional[Dict] = None):
             import shutil
             shutil.rmtree(epub_images_dir, ignore_errors=True)
 
+        if cover:
+            processed_images["cover.jpg"] = cover.jpeg
+            all_image_filenames.append("cover.jpg")
+            json_data["cover_image"] = "cover.jpg"
+
         # Now create the EPUB file with all prepared content
         print("\nCreating EPUB file...")
         with zipfile.ZipFile(output_path, "w") as epub:
@@ -563,7 +601,10 @@ def main(args, metadata: Optional[Dict] = None):
             )
 
             # Write cover page
-            coverpage_data = get_coverpage_XML(title, authors)
+            if cover and cover.is_picture:
+                coverpage_data = get_picture_coverpage_XML(title)
+            else:
+                coverpage_data = get_coverpage_XML(title, authors)
             epub.writestr("OPS/titlepage.xhtml", coverpage_data.encode('utf-8'), zipfile.ZIP_DEFLATED)
 
             # Write processed chapters

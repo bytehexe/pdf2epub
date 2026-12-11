@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 
 from . import mark2epub, pdf2md
+from .cover import make_cover
 from .metadata import make_identifier, read_pdf_metadata
                 
 
@@ -29,7 +30,7 @@ def convert_to_epub_file(pdf_path: Path, metadata: dict, max_pages: int, start_p
         pdf2md.convert_pdf(str(pdf_path), work_dir, max_pages, start_page)
 
         print("Converting Markdown to EPUB...")
-        mark2epub.convert_to_epub(work_dir, temp_epub, metadata)
+        mark2epub.convert_to_epub(work_dir, temp_epub, metadata, make_cover(pdf_path))
 
         try:
             shutil.copyfile(temp_epub, partial_path)

@@ -1,3 +1,4 @@
+import io
 import re
 import sys
 import tempfile
@@ -5,6 +6,15 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from helpers import (
+    FULL_PAGE_PICTURE,
+    IMAGE_SIZE,
+    INVISIBLE_TEXT,
+    SMALL_PICTURE,
+    TEXT,
+    build_pdf,
+)
+from PIL import Image
 
 from pdf2epub import cli, pdf2md
 
@@ -44,7 +54,14 @@ def fake_conversion(monkeypatch):
 
     def convert(input_path, output_dir, max_pages=None, start_page=None):
         output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / f"{Path(input_path).stem}.md").write_text("# Hello\n", encoding="utf-8")
+        # marker names extracted images after their page
+        (output_dir / "images").mkdir()
+        for page in (0, 1):
+            Image.new("RGB", (4, 4)).save(output_dir / "images" / f"_page_{page}_Picture_0.jpeg")
+        (output_dir / f"{Path(input_path).stem}.md").write_text(
+            "# Hello\n\n![](_page_0_Picture_0.jpeg)\n\n![](_page_1_Picture_0.jpeg)\n",
+            encoding="utf-8",
+        )
 
     monkeypatch.setattr(pdf2md, "convert_pdf", convert)
 
@@ -61,27 +78,7 @@ def make_pdf(books, name):
 
 
 def make_pdf_with_info(books, name, **info):
-    """Write a minimal but valid one-page PDF with a document information dictionary."""
-    entries = " ".join(f"/{key} ({value})" for key, value in info.items())
-    objects = [
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
-        f"<< {entries} >>",
-    ]
-    out = "%PDF-1.4\n"
-    offsets = []
-    for number, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += f"{number} 0 obj\n{body}\nendobj\n"
-    xref = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n"
-    out += "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
-    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Info 4 0 R >>\n"
-    out += f"startxref\n{xref}\n%%EOF\n"
-    pdf = books / name
-    pdf.write_bytes(out.encode("ascii"))
-    return pdf
+    return build_pdf(books / name, **info)
 
 
 def package_opf(epub_path):
@@ -203,3 +200,79 @@ def test_removed_arguments_are_rejected(monkeypatch, books, scratch, prompts, ex
         run(monkeypatch, pdf, *extra)
 
     assert error.value.code == 2
+
+
+def read_epub(path, name):
+    with zipfile.ZipFile(path) as epub:
+        return epub.read(name)
+
+
+def convert_page(monkeypatch, books, content):
+    run(monkeypatch, build_pdf(books / "book.pdf", content, Title="My Book"))
+    return books / "book.epub"
+
+
+def cover_of(epub):
+    return Image.open(io.BytesIO(read_epub(epub, "OPS/images/cover.jpg")))
+
+
+def title_page(epub):
+    return read_epub(epub, "OPS/titlepage.xhtml").decode()
+
+
+def chapter(epub):
+    return read_epub(epub, "OPS/s00000-book.xhtml").decode()
+
+
+def assert_declared_as_cover(epub):
+    opf = package_opf(epub)
+    item = re.search(r'<item [^>]*href="images/cover.jpg"[^>]*>', opf).group(0)
+    assert 'properties="cover-image"' in item
+    assert 'media-type="image/jpeg"' in item
+    item_id = re.search(r'id="([^"]+)"', item).group(1)
+    assert re.search(rf'<meta name="cover" content="{item_id}"/>', opf)
+
+
+@pytest.mark.parametrize("content", [
+    FULL_PAGE_PICTURE,
+    f"{TEXT} {FULL_PAGE_PICTURE}",
+    f"{FULL_PAGE_PICTURE} {INVISIBLE_TEXT}",
+], ids=["picture", "text-hidden-below", "ocr-layer"])
+def test_picture_page_is_first_page_and_reader_cover(monkeypatch, books, scratch, prompts, content):
+    epub = convert_page(monkeypatch, books, content)
+
+    assert_declared_as_cover(epub)
+    assert 'src="images/cover.jpg"' in title_page(epub)
+    cover = cover_of(epub)
+    assert cover.size == IMAGE_SIZE
+    red, green, blue = cover.getpixel((10, 15))
+    assert red > 240 and green < 15 and blue < 15
+
+
+@pytest.mark.parametrize("content", [
+    TEXT,
+    SMALL_PICTURE,
+    f"{FULL_PAGE_PICTURE} {TEXT}",
+], ids=["text", "small-picture", "text-on-picture"])
+def test_other_pages_only_become_the_reader_cover(monkeypatch, books, scratch, prompts, content):
+    epub = convert_page(monkeypatch, books, content)
+
+    assert_declared_as_cover(epub)
+    assert "<h1>My Book</h1>" in title_page(epub)
+    assert "<img" not in title_page(epub)
+    assert max(cover_of(epub).size) == 2560
+    assert "_page_0_" in chapter(epub)
+
+
+def test_picture_cover_is_not_repeated_in_the_text(monkeypatch, books, scratch, prompts):
+    epub = convert_page(monkeypatch, books, FULL_PAGE_PICTURE)
+
+    assert "_page_0_" not in chapter(epub)
+    assert "_page_1_" in chapter(epub)
+    assert "_page_0_" not in package_opf(epub)
+
+
+def test_scanned_page_with_ocr_layer_keeps_its_figures(monkeypatch, books, scratch, prompts):
+    epub = convert_page(monkeypatch, books, f"{FULL_PAGE_PICTURE} {INVISIBLE_TEXT}")
+
+    assert "_page_0_" in chapter(epub)
