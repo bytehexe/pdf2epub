@@ -13,7 +13,7 @@ def converted(monkeypatch):
     """Record which PDFs reach the conversion."""
     names = []
 
-    def fake_convert(input_path, output_dir, max_pages=None, start_page=None):
+    def fake_convert(input_path, output_dir, max_pages=None, start_page=None, **kwargs):
         names.append(Path(input_path).name)
         output_dir.mkdir(parents=True)
         (output_dir / "book.md").write_text("Text.\n", encoding="utf-8")

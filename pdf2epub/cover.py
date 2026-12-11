@@ -1,6 +1,5 @@
 """Make an EPUB cover image from the first page of a PDF."""
 import io
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -12,15 +11,6 @@ MAX_DIMENSION = 2560
 
 # Share of the page a picture has to fill to count as the page itself
 MIN_COVERAGE = 0.9
-
-
-@dataclass
-class Cover:
-    jpeg: bytes
-    # The page is just a picture: show it as the first page of the book
-    is_picture: bool
-    # The page carries text, e.g. the hidden layer of a scan with OCR
-    has_text: bool
 
 
 def _is_invisible_text(obj) -> bool:
@@ -64,21 +54,20 @@ def _native_scale(picture) -> float:
     return max(metadata.width, metadata.height) / max(right - left, top - bottom)
 
 
-def make_cover(pdf_path: Path) -> Optional[Cover]:
-    """Return the cover for a PDF, or None if its first page can't be read."""
+def make_cover(pdf_path: Path) -> Optional[bytes]:
+    """Return the cover for a PDF as JPEG, or None if its first page can't be read."""
     try:
         document = pypdfium2.PdfDocument(pdf_path)
         try:
             page = document[0]
-            objects = list(page.get_objects(max_depth=5))
-            picture = _find_page_picture(page, objects)
+            # A page that is just a picture keeps that picture's resolution
+            picture = _find_page_picture(page, page.get_objects(max_depth=5))
 
             scale = MAX_DIMENSION / max(page.get_size())
             if picture is not None:
                 scale = min(scale, _native_scale(picture))
             image = page.render(scale=scale).to_pil().convert("RGB")
 
-            has_text = any(obj.type == pdfium_c.FPDF_PAGEOBJ_TEXT for obj in objects)
             buffer = io.BytesIO()
             image.save(buffer, "JPEG", quality=90)
         finally:
@@ -87,4 +76,4 @@ def make_cover(pdf_path: Path) -> Optional[Cover]:
         print(f"Warning: Could not create a cover from {pdf_path.name}: {e}")
         return None
 
-    return Cover(buffer.getvalue(), picture is not None, has_text)
+    return buffer.getvalue()

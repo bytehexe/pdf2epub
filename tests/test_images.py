@@ -2,11 +2,10 @@
 import io
 import random
 import sys
-import types
 import zipfile
-from types import SimpleNamespace
 
 import pytest
+from conftest import FakePage
 from helpers import build_pdf
 from PIL import Image, ImageDraw
 
@@ -33,28 +32,13 @@ def photo(size=(300, 200)):
 
 
 @pytest.fixture
-def convert(tmp_path, monkeypatch):
+def convert(tmp_path, monkeypatch, fake_marker):
     """Convert a PDF in which marker finds the given picture."""
 
     def run(picture):
-        class Converter:
-            def __init__(self, **kwargs):
-                pass
-
-            def __call__(self, path):
-                return SimpleNamespace(
-                    markdown="# Title\n\n![](_page_1_Figure_0.jpeg)\n",
-                    images={"_page_1_Figure_0.jpeg": picture},
-                    metadata={},
-                )
-
-        # Stand in for marker, which needs several GB of models
-        models = types.ModuleType("marker.models")
-        models.create_model_dict = dict
-        converters = types.ModuleType("marker.converters.pdf")
-        converters.PdfConverter = Converter
-        monkeypatch.setitem(sys.modules, "marker.models", models)
-        monkeypatch.setitem(sys.modules, "marker.converters.pdf", converters)
+        fake_marker.pages = [FakePage(1, [])]
+        fake_marker.markdown = "# Title\n\n![](_page_1_Figure_0.jpeg)\n"
+        fake_marker.images = {"_page_1_Figure_0.jpeg": picture}
         monkeypatch.setattr("builtins.input", lambda prompt="": "")
         pdf = build_pdf(tmp_path / "book.pdf")
         monkeypatch.setattr(sys, "argv", ["pdf2epub", str(pdf)])

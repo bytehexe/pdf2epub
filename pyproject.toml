@@ -33,6 +33,8 @@ dependencies = [
     "pillow",
     "pypdfium2",
     "regex",
+    # marker-pdf imports it without declaring it
+    "six",
 ]
 
 [project.scripts]

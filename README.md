@@ -27,10 +27,11 @@ with the original:
   asked again.
 
 **Cover**
-- Reading apps show a cover: a picture of the PDF's first page.
-- If that page is just a picture (a typical cover or scanned page), it also
-  replaces the generated title page as the first page of the book. Otherwise the
-  title page with title and author stays.
+- Reading apps show a cover: a picture of the PDF's first page. It is also the
+  first page of the book, replacing the generated page with title and author.
+- If page 1 has little text (at most 600 characters, as on a cover or title
+  page), it is left out of the book's text, so you don't see it twice. A page
+  with more text, such as the first page of a paper, stays.
 - The cover always comes from page 1, also with `--start-page`.
 
 **E-book quality**
@@ -55,6 +56,8 @@ with the original:
   ```bash
   pipx install git+https://github.com/bytehexe/pdf2epub.git
   ```
+- `six`, which the PDF library needs without declaring it, is installed too.
+  Without it the conversion could fail with `No module named 'six'`.
 - This fork publishes no container images. Build the Docker image yourself; the
   published `ghcr.io/overcuriousity/pdf2epub` images don't contain these changes.
 

@@ -38,11 +38,14 @@ def convert_to_epub_file(pdf_path: Path, metadata: dict, max_pages: int, start_p
         work_dir = Path(temp_dir) / pdf_path.stem
         temp_epub = Path(temp_dir) / epub_path.name
 
+        # The cover comes first, as it decides whether page 1 can be left out
+        cover = make_cover(pdf_path)
+
         print("Converting PDF to Markdown...")
-        pdf2md.convert_pdf(str(pdf_path), work_dir, max_pages, start_page)
+        pdf2md.convert_pdf(str(pdf_path), work_dir, max_pages, start_page, drop_title_page=cover is not None)
 
         print("Converting Markdown to EPUB...")
-        mark2epub.convert_to_epub(work_dir, temp_epub, metadata, make_cover(pdf_path))
+        mark2epub.convert_to_epub(work_dir, temp_epub, metadata, cover)
 
         try:
             shutil.copyfile(temp_epub, partial_path)

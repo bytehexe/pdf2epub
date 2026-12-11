@@ -52,7 +52,7 @@ def prompts(monkeypatch):
 def fake_conversion(monkeypatch):
     """Stand in for marker-pdf, which needs several GB of models."""
 
-    def convert(input_path, output_dir, max_pages=None, start_page=None):
+    def convert(input_path, output_dir, max_pages=None, start_page=None, **kwargs):
         output_dir.mkdir(parents=True, exist_ok=True)
         # marker names extracted images after their page
         (output_dir / "images").mkdir()
@@ -252,27 +252,12 @@ def test_picture_page_is_first_page_and_reader_cover(monkeypatch, books, scratch
     SMALL_PICTURE,
     f"{FULL_PAGE_PICTURE} {TEXT}",
 ], ids=["text", "small-picture", "text-on-picture"])
-def test_other_pages_only_become_the_reader_cover(monkeypatch, books, scratch, prompts, content):
+def test_other_pages_are_rendered_as_the_cover(monkeypatch, books, scratch, prompts, content):
     epub = convert_page(monkeypatch, books, content)
 
     assert_declared_as_cover(epub)
-    assert "<h1>My Book</h1>" in title_page(epub)
-    assert "<img" not in title_page(epub)
+    assert 'src="images/cover.jpg"' in title_page(epub)
     assert max(cover_of(epub).size) == 2560
-    assert "_page_0_" in chapter(epub)
-
-
-def test_picture_cover_is_not_repeated_in_the_text(monkeypatch, books, scratch, prompts):
-    epub = convert_page(monkeypatch, books, FULL_PAGE_PICTURE)
-
-    assert "_page_0_" not in chapter(epub)
-    assert "_page_1_" in chapter(epub)
-    assert "_page_0_" not in package_opf(epub)
-
-
-def test_scanned_page_with_ocr_layer_keeps_its_figures(monkeypatch, books, scratch, prompts):
-    epub = convert_page(monkeypatch, books, f"{FULL_PAGE_PICTURE} {INVISIBLE_TEXT}")
-
     assert "_page_0_" in chapter(epub)
 
 

@@ -10,7 +10,6 @@ from typing import Dict, Optional
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
-from .cover import Cover
 from .xhtml import TocEntry, build_book
 
 def get_user_input(prompt: str, default: str = "") -> str:
@@ -106,9 +105,6 @@ def process_markdown_for_images(markdown_text: str, work_dir: Path) -> tuple[str
             print(f"Warning: Image not found: {images_dir / img_path.name}")
 
     return modified_text, images_found
-
-# Images marker extracted from the first page are named "_page_0_..."
-FIRST_PAGE_IMAGE_REF = r'!\[[^\]]*\]\(_page_0_[^)]*\)'
 
 def get_all_filenames(the_dir, extensions=[]):
     if not os.path.exists(the_dir):
@@ -402,7 +398,7 @@ def get_chapter_XML(body: str, title: str, css_filenames: list[str], language: s
 
 
 def convert_to_epub(markdown_dir: Path, epub_path: Path, metadata: Optional[Dict] = None,
-                    cover: Optional[Cover] = None) -> None:
+                    cover: Optional[bytes] = None) -> None:
     """
     Convert markdown files and images to EPUB format.
     """
@@ -414,7 +410,7 @@ def convert_to_epub(markdown_dir: Path, epub_path: Path, metadata: Optional[Dict
     
     main([str(markdown_dir), str(epub_path)], metadata, cover)
 
-def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
+def main(args, metadata: Optional[Dict] = None, cover: Optional[bytes] = None):
     if len(args) < 2:
         print("\nUsage:\n    python md2epub.py <markdown_directory> <output_file.epub>")
         exit(1)
@@ -441,21 +437,12 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
 
         all_image_filenames = get_all_filenames(images_dir, extensions=["gif", "jpg", "jpeg", "png"])
 
-        # If the cover is the whole first page, the pictures marker extracted
-        # from that page would repeat it. A page with text is a scan whose
-        # pictures belong to the text, so those stay.
-        drop_first_page_images = bool(cover and cover.is_picture and not cover.has_text)
-        if drop_first_page_images:
-            all_image_filenames = [f for f in all_image_filenames if not f.startswith("_page_0_")]
-
         images_dir = Path(work_dir) / 'images'
 
         print("\nProcessing chapters and collecting image references...")
         contents = []
         for chapter in json_data["chapters"]:
             content = (Path(work_dir) / chapter["markdown"]).read_text(encoding='utf-8')
-            if drop_first_page_images:
-                content = re.sub(FIRST_PAGE_IMAGE_REF, '', content)
             content, _ = process_markdown_for_images(content, Path(work_dir))
             contents.append(content)
         parts, toc = build_book("\n\n".join(contents), title)
@@ -486,7 +473,7 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
             )
 
             # Write cover page
-            if cover and cover.is_picture:
+            if cover:
                 coverpage_data = get_picture_coverpage_XML(title)
             else:
                 coverpage_data = get_coverpage_XML(title, authors)
@@ -503,7 +490,7 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
 
             # Pictures are already compressed for the book, so copy them as they are
             for image in all_image_filenames:
-                data = cover.jpeg if cover and image == "cover.jpg" else (images_dir / image).read_bytes()
+                data = cover if cover and image == "cover.jpg" else (images_dir / image).read_bytes()
                 epub.writestr(f"OPS/images/{image}", data, zipfile.ZIP_DEFLATED)
 
             # Write TOC files

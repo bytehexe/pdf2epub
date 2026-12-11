@@ -16,7 +16,7 @@ def convert(tmp_path, monkeypatch):
     """Convert a PDF whose extracted markdown is the given text."""
 
     def run(markdown_text):
-        def fake_convert(input_path, output_dir, max_pages=None, start_page=None):
+        def fake_convert(input_path, output_dir, max_pages=None, start_page=None, **kwargs):
             output_dir.mkdir(parents=True)
             (output_dir / "book.md").write_text(markdown_text, encoding="utf-8")
 

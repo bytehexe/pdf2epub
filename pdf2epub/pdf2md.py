@@ -81,11 +81,35 @@ def save_images(images: dict, image_dir: Path) -> dict[str, str]:
         print("No valid images were found to save")
     return renamed
 
+# A first page with at most this many characters is a cover or title page
+TITLE_PAGE_MAX_CHARS = 600
+
+
+def is_title_page(document) -> bool:
+    """
+    Whether the first page of marker's document only repeats the cover. Text
+    inside pictures and running heads doesn't count, as it isn't part of the
+    book's text.
+    """
+    from marker.schema import BlockTypes
+
+    ignored = (BlockTypes.Picture, BlockTypes.Figure, BlockTypes.PageHeader, BlockTypes.PageFooter)
+    page = document.pages[0]
+    blocks = [page.get_block(block_id) for block_id in page.structure or []]
+    text = " ".join(
+        block.raw_text(document)
+        for block in blocks
+        if not block.removed and block.block_type not in ignored
+    )
+    return len(" ".join(text.split())) <= TITLE_PAGE_MAX_CHARS
+
+
 def convert_pdf(
     input_path: str,
     output_dir: Path,
     max_pages: int = None,
     start_page: int = None,
+    drop_title_page: bool = False,
 ) -> None:
     """
     Convert a single PDF file to markdown format with enhanced image handling.
@@ -111,7 +135,15 @@ def convert_pdf(
             )
 
         converter = PdfConverter(config=config, artifact_dict=models)
-        rendered = converter(input_path)
+        document = converter.build_document(input_path)
+
+        # Only page 1 of the PDF can be the title page, and never the only page
+        pages = document.pages
+        if drop_title_page and len(pages) > 1 and pages[0].page_id == 0 and is_title_page(document):
+            print("Leaving out the title page, as the cover shows it")
+            document.pages = pages[1:]
+
+        rendered = converter.resolve_dependencies(converter.renderer)(document)
 
         full_text = rendered.markdown
         images = rendered.images
