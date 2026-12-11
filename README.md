@@ -12,8 +12,6 @@ with the original:
 - You get a single `book.epub` next to `book.pdf`. The Markdown, images and
   JSON files are only temporary and are deleted after each conversion.
 - An existing `book.epub` is replaced, but only once the new one is complete.
-- File names containing dots (`report.v2.pdf`) keep their full name in the
-  table of contents.
 
 **Metadata**
 - All questions are asked before the conversion starts (for a directory: for all
@@ -22,6 +20,8 @@ with the original:
   date is the one the PDF file was created.
 - You are no longer asked for a unique identifier. It is derived from the PDF's
   content, so converting the same file again gives the same ID.
+- A language or date in the wrong format (such as `German` instead of `de`) is
+  asked again.
 
 **Cover**
 - Reading apps show a cover: a picture of the PDF's first page.
@@ -29,6 +29,14 @@ with the original:
   replaces the generated title page as the first page of the book. Otherwise the
   title page with title and author stays.
 - The cover always comes from page 1, also with `--start-page`.
+
+**E-book quality**
+- Line breaks in tables, `<` in formulas or other leftover HTML no longer
+  produce a broken file. This matters for Kindle, which is much stricter than
+  Calibre.
+- The book is split into chapters at headings, and has a table of contents
+  built from them (three levels).
+- Amounts like "$5 or $10" are no longer turned into formulas.
 
 **Command line**
 - The output directory argument, `--skip-md` and `--skip-epub` are gone.

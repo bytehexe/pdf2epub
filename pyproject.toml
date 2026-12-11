@@ -29,6 +29,7 @@ dependencies = [
     # transitive dependencies of marker-pdf. Left unpinned so marker-pdf's
     # own constraints govern the resolved versions (notably Pillow<11).
     "torch",
+    "beautifulsoup4",
     "pillow",
     "pypdfium2",
     "regex",

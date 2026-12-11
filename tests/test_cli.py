@@ -183,13 +183,10 @@ def test_failure_keeps_existing_epub_and_removes_temp_files(monkeypatch, books, 
     assert list(scratch.iterdir()) == []
 
 
-def test_dotted_file_name_stays_whole_in_table_of_contents(monkeypatch, books, scratch, prompts):
+def test_dotted_file_name_stays_whole(monkeypatch, books, scratch, prompts):
     run(monkeypatch, make_pdf(books, "report.v2.pdf"))
 
-    with zipfile.ZipFile(books / "report.v2.epub") as epub:
-        assert ">report.v2</a>" in epub.read("OPS/TOC.xhtml").decode()
-        assert "<text>report.v2</text>" in epub.read("OPS/toc.ncx").decode()
-        assert "OPS/s00000-report.v2.xhtml" in epub.namelist()
+    assert (books / "report.v2.epub").is_file()
 
 
 @pytest.mark.parametrize("extra", [["out"], ["--skip-epub"], ["--skip-md"]])
@@ -221,7 +218,7 @@ def title_page(epub):
 
 
 def chapter(epub):
-    return read_epub(epub, "OPS/s00000-book.xhtml").decode()
+    return read_epub(epub, "OPS/s00000.xhtml").decode()
 
 
 def assert_declared_as_cover(epub):
@@ -276,3 +273,26 @@ def test_scanned_page_with_ocr_layer_keeps_its_figures(monkeypatch, books, scrat
     epub = convert_page(monkeypatch, books, f"{FULL_PAGE_PICTURE} {INVISIBLE_TEXT}")
 
     assert "_page_0_" in chapter(epub)
+
+
+@pytest.mark.parametrize("question, element, wrong, right", [
+    ("Language", "dc:language", ["German", "d", "de_DE"], "de-CH"),
+    ("Publication Date", "dc:date", ["yesterday", "07.03.2019", "2019-02-30", "2019-13"], "2019-03"),
+    ("Publication Date", "dc:date", ["19"], "2019"),
+])
+def test_wrongly_formatted_answers_are_asked_again(monkeypatch, books, scratch, question, element, wrong, right):
+    answers = iter([*wrong, right])
+    asked = []
+
+    def answer(prompt=""):
+        if not prompt.startswith(question):
+            return ""
+        asked.append(prompt)
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
+
+    run(monkeypatch, make_pdf(books, "book.pdf"))
+
+    assert len(asked) == len(wrong) + 1
+    assert f"<{element}>{right}</{element}>" in package_opf(books / "book.epub")

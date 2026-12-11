@@ -1,4 +1,3 @@
-import markdown
 import os
 from xml.dom import minidom
 import zipfile
@@ -6,19 +5,39 @@ import sys
 from PIL import Image
 import regex as re
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import uuid
 from typing import Dict, Optional
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
-import latex2mathml.converter
 
 from .cover import Cover
+from .xhtml import TocEntry, build_book
 
 def get_user_input(prompt: str, default: str = "") -> str:
     """Get user input with a default value."""
     user_input = input(f"{prompt} [{default}]: ").strip()
     return user_input if user_input else default
+
+def is_language_code(value: str) -> bool:
+    """A language tag such as "en", "de-CH" or "zh-Hans"."""
+    return re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", value) is not None
+
+def is_publication_date(value: str) -> bool:
+    """A date as YYYY, YYYY-MM or YYYY-MM-DD."""
+    if not re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", value):
+        return False
+    try:
+        date(*(int(part) for part in (value + "-01-01").split("-")[:3]))
+    except ValueError:
+        return False
+    return True
+
+# Answers that would make the book invalid are asked again
+FORMAT_CHECKS = {
+    "dc:language": (is_language_code, "Please enter a language code such as en, de or de-CH."),
+    "dc:date": (is_publication_date, "Please enter a date as YYYY-MM-DD, YYYY-MM or YYYY."),
+}
 
 def get_metadata_from_user(defaults: Optional[Dict] = None, identifier: Optional[str] = None) -> Dict:
     """
@@ -42,7 +61,13 @@ def get_metadata_from_user(defaults: Optional[Dict] = None, identifier: Optional
     
     updated_metadata = {"dc:identifier": identifier or f"urn:uuid:{uuid.uuid4()}"}
     for key, (prompt, default) in fields.items():
-        updated_metadata[key] = get_user_input(prompt, defaults.get(key, default))
+        value = get_user_input(prompt, defaults.get(key, default))
+        if key in FORMAT_CHECKS:
+            is_valid, hint = FORMAT_CHECKS[key]
+            while not is_valid(value):
+                print(hint)
+                value = get_user_input(prompt, defaults.get(key, default))
+        updated_metadata[key] = value
         
     return {
         "metadata": updated_metadata,
@@ -143,13 +168,13 @@ def get_all_filenames(the_dir, extensions=[]):
     all_files = [x for x in all_files if x.split(".")[-1] in extensions]
     return all_files
 
-def get_packageOPF_XML(md_filenames=[], image_filenames=[], css_filenames=[], description_data=None):
+def get_packageOPF_XML(parts=[], image_filenames=[], css_filenames=[], description_data=None, language="en"):
     doc = minidom.Document()
 
     package = doc.createElement('package')
     package.setAttribute('xmlns',"http://www.idpf.org/2007/opf")
     package.setAttribute('version',"3.0")
-    package.setAttribute('xml:lang',"en")
+    package.setAttribute('xml:lang', language)
     package.setAttribute("unique-identifier","pub-id")
 
     ## Now building the metadata
@@ -198,11 +223,13 @@ def get_packageOPF_XML(md_filenames=[], image_filenames=[], css_filenames=[], de
     x.setAttribute('media-type',"application/xhtml+xml")
     manifest.appendChild(x)
 
-    for i,md_filename in enumerate(md_filenames):
+    for i, part in enumerate(parts):
         x = doc.createElement('item')
         x.setAttribute('id',"s{:05d}".format(i))
-        x.setAttribute('href', quote("s{:05d}-{}.xhtml".format(i, Path(md_filename).stem)))
+        x.setAttribute('href', part.name)
         x.setAttribute('media-type',"application/xhtml+xml")
+        if part.has_math:
+            x.setAttribute('properties', "mathml")
         manifest.appendChild(x)
 
     for i,image_filename in enumerate(image_filenames):
@@ -242,7 +269,7 @@ def get_packageOPF_XML(md_filenames=[], image_filenames=[], css_filenames=[], de
     x.setAttribute('idref',"titlepage")
     x.setAttribute('linear',"yes")
     spine.appendChild(x)
-    for i,_ in enumerate(md_filenames):
+    for i,_ in enumerate(parts):
         x = doc.createElement('itemref')
         x.setAttribute('idref',"s{:05d}".format(i))
         x.setAttribute('linear',"yes")
@@ -333,141 +360,95 @@ img {{ max-width: 100%; max-height: 100%; height: auto; }}
 </body>
 </html>"""
 
-def get_TOC_XML(default_css_filenames, markdown_filenames):
+def build_toc_tree(entries: list[TocEntry]) -> list:
+    """Nest the entries by heading level, as (entry, children) pairs."""
+    roots = []
+    stack = []  # (level, children) of the open entries
+    for entry in entries:
+        while stack and stack[-1][0] >= entry.level:
+            stack.pop()
+        children = []
+        (stack[-1][1] if stack else roots).append((entry, children))
+        stack.append((entry.level, children))
+    return roots
+
+def get_TOC_XML(default_css_filenames, entries, language="en"):
     ## Returns the XML data for the TOC.xhtml file
 
-    toc_xhtml = """<?xml version="1.0" encoding="UTF-8"?>\n"""
-    toc_xhtml += """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en">\n"""
-    toc_xhtml += """<head>\n<meta http-equiv="default-style" content="text/html; charset=utf-8"/>\n"""
-    toc_xhtml += """<title>Contents</title>\n"""
+    def render(nodes):
+        items = "".join(
+            '<li><a href="{}">{}</a>{}</li>\n'.format(
+                xml_escape(entry.href), xml_escape(entry.title), render(children) if children else "")
+            for entry, children in nodes
+        )
+        return "<ol>\n{}</ol>".format(items)
 
-    for css_filename in default_css_filenames:
-        toc_xhtml += """<link rel="stylesheet" href="css/{}" type="text/css"/>\n""".format(css_filename)
+    stylesheets = "".join(
+        '<link rel="stylesheet" href="css/{}" type="text/css"/>\n'.format(css) for css in default_css_filenames)
 
-    toc_xhtml += """</head>\n<body>\n"""
-    toc_xhtml += """<nav epub:type="toc" role="doc-toc" id="toc">\n<h2>Contents</h2>\n<ol epub:type="list">"""
-    for i,md_filename in enumerate(markdown_filenames):
-        stem = Path(md_filename).stem
-        href = quote("s{:05d}-{}.xhtml".format(i, stem))
-        toc_xhtml += """<li><a href="{}">{}</a></li>""".format(href, xml_escape(stem))
-    toc_xhtml += """</ol>\n</nav>\n</body>\n</html>"""
-
-    return toc_xhtml
-
-def get_TOCNCX_XML(markdown_filenames, uid="", title=""):
-    ## Returns the XML data for the TOC.ncx file
-
-    toc_ncx = """<?xml version="1.0" encoding="UTF-8"?>\n"""
-    toc_ncx += """<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" xml:lang="en" version="2005-1">\n"""
-    toc_ncx += """<head>\n"""
-    toc_ncx += """<meta name="dtb:uid" content="{}"/>\n""".format(xml_escape(uid))
-    toc_ncx += """<meta name="dtb:depth" content="1"/>\n"""
-    toc_ncx += """<meta name="dtb:totalPageCount" content="0"/>\n"""
-    toc_ncx += """<meta name="dtb:maxPageNumber" content="0"/>\n"""
-    toc_ncx += """</head>\n"""
-    toc_ncx += """<docTitle><text>{}</text></docTitle>\n""".format(xml_escape(title))
-    toc_ncx += """<navMap>\n"""
-    for i,md_filename in enumerate(markdown_filenames):
-        stem = Path(md_filename).stem
-        src = quote("s{:05d}-{}.xhtml".format(i, stem))
-        toc_ncx += """<navPoint id="navpoint-{}" playOrder="{}">\n""".format(i, i + 1)
-        toc_ncx += """<navLabel>\n<text>{}</text>\n</navLabel>""".format(xml_escape(stem))
-        toc_ncx += """<content src="{}"/>""".format(src)
-        toc_ncx += """ </navPoint>"""
-    toc_ncx += """</navMap>\n</ncx>"""
-
-    return toc_ncx
-
-def convert_math_to_mathml(html_text: str) -> str:
-    """Replace LaTeX math expressions in HTML with MathML, skipping code blocks."""
-    # Mask <pre>/<code> blocks so their $ delimiters are never treated as math
-    placeholders = {}
-    counter = [0]
-
-    def mask(m):
-        key = f"\x00MASK{counter[0]}\x00"
-        counter[0] += 1
-        placeholders[key] = m.group(0)
-        return key
-
-    masked = re.sub(r'<pre[\s\S]*?</pre>|<code[\s\S]*?</code>', mask, html_text, flags=re.DOTALL)
-
-    def try_convert(latex):
-        try:
-            return latex2mathml.converter.convert(latex)
-        except Exception:
-            return None
-
-    # Standalone display math that Markdown wrapped in <p>: replace the whole
-    # paragraph to avoid invalid XHTML like <p><div>...</div></p>
-    def replace_display_paragraph(m):
-        mathml = try_convert(m.group(1))
-        return f'<div class="math-display">{mathml}</div>' if mathml else m.group(0)
-
-    # Remaining $$...$$ (inside phrasing content): use <span> to stay valid
-    def replace_display_inline(m):
-        mathml = try_convert(m.group(1))
-        return f'<span class="math-display">{mathml}</span>' if mathml else m.group(0)
-
-    # Inline $...$
-    def replace_inline(m):
-        mathml = try_convert(m.group(1))
-        return f'<span class="math-inline">{mathml}</span>' if mathml else m.group(0)
-
-    masked = re.sub(r'<p>\s*\$\$(.*?)\$\$\s*</p>', replace_display_paragraph, masked, flags=re.DOTALL)
-    masked = re.sub(r'\$\$(.*?)\$\$', replace_display_inline, masked, flags=re.DOTALL)
-    masked = re.sub(r'(?<!\$)\$(?!\$)(.*?)(?<!\$)\$(?!\$)', replace_inline, masked, flags=re.DOTALL)
-
-    for key, original in placeholders.items():
-        masked = masked.replace(key, original)
-
-    return masked
-
-def get_chapter_XML(work_dir: str, md_filename: str, css_filenames: list[str], content: Optional[str] = None) -> tuple[str, list[str]]:
-    """
-    Convert markdown chapter to XHTML and process images.
-    Returns tuple of (XHTML content, list of images referenced in chapter)
-    
-    Args:
-        work_dir: Working directory containing markdown files
-        md_filename: Name of markdown file
-        css_filenames: List of CSS files to include
-        content: Optional pre-loaded markdown content. If None, content is read from file
-    """
-    work_dir_path = Path(work_dir)
-    
-    if content is None:
-        with open(work_dir_path / md_filename, "r", encoding="utf-8") as f:
-            markdown_data = f.read()
-    else:
-        markdown_data = content
-    
-    # Process markdown for images and get list of referenced images
-    markdown_data, chapter_images = process_markdown_for_images(markdown_data, work_dir_path)
-    
-    # Convert to HTML
-    html_text = markdown.markdown(
-        markdown_data,
-        extensions=["codehilite", "tables", "fenced_code", "footnotes"],
-        extension_configs={"codehilite": {"guess_lang": False}}
-    )
-
-    # Convert LaTeX math to MathML for EPUB readers
-    html_text = convert_math_to_mathml(html_text)
-
-    # Generate XHTML wrapper
-    xhtml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xmlns:m="http://www.w3.org/1998/Math/MathML" lang="en">
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{xml_escape(language)}">
 <head>
-    <meta http-equiv="default-style" content="text/html; charset=utf-8"/>
-    {''.join(f'<link rel="stylesheet" href="css/{css}" type="text/css" media="all"/>' for css in css_filenames)}
-</head>
+<title>Contents</title>
+{stylesheets}</head>
 <body>
-{html_text}
+<nav epub:type="toc" role="doc-toc" id="toc">
+<h2>Contents</h2>
+{render(build_toc_tree(entries))}
+</nav>
 </body>
 </html>"""
 
-    return xhtml, chapter_images
+def get_TOCNCX_XML(entries, uid="", title=""):
+    ## Returns the XML data for the TOC.ncx file
+    order = 0
+
+    def render(nodes):
+        nonlocal order
+        result = ""
+        for entry, children in nodes:
+            order += 1
+            result += (
+                f'<navPoint id="navpoint-{order}" playOrder="{order}">\n'
+                f"<navLabel><text>{xml_escape(entry.title)}</text></navLabel>\n"
+                f'<content src="{xml_escape(entry.href)}"/>\n'
+                f"{render(children)}</navPoint>\n"
+            )
+        return result
+
+    def depth(nodes):
+        return max((1 + depth(children) for _, children in nodes), default=0)
+
+    tree = build_toc_tree(entries)
+
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" xml:lang="en" version="2005-1">
+<head>
+<meta name="dtb:uid" content="{xml_escape(uid)}"/>
+<meta name="dtb:depth" content="{depth(tree)}"/>
+<meta name="dtb:totalPageCount" content="0"/>
+<meta name="dtb:maxPageNumber" content="0"/>
+</head>
+<docTitle><text>{xml_escape(title)}</text></docTitle>
+<navMap>
+{render(tree)}</navMap>
+</ncx>"""
+
+def get_chapter_XML(body: str, title: str, css_filenames: list[str], language: str = "en") -> str:
+    """Wrap the body of a chapter into an XHTML document."""
+    stylesheets = "".join(
+        f'<link rel="stylesheet" href="css/{css}" type="text/css" media="all"/>' for css in css_filenames)
+    language = xml_escape(language, {'"': "&quot;"})
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{language}" xml:lang="{language}">
+<head>
+<title>{xml_escape(title)}</title>
+{stylesheets}
+</head>
+<body>
+{body}
+</body>
+</html>"""
 
 
 
@@ -506,15 +487,9 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
         title = json_data["metadata"].get("dc:title", "Untitled Document")
         authors = json_data["metadata"].get("dc:creator", None)
 
-        # Compile list of files
-        all_md_filenames = []
         all_css_filenames = json_data["default_css"][:]
-        for chapter in json_data["chapters"]:
-            if chapter["markdown"] not in all_md_filenames:
-                all_md_filenames.append(chapter["markdown"])
-            if len(chapter["css"]) and (chapter["css"] not in all_css_filenames):
-                all_css_filenames.append(chapter["css"])
-        
+        language = json_data["metadata"].get("dc:language") or "en"
+
         all_image_filenames = get_all_filenames(images_dir, extensions=["gif", "jpg", "jpeg", "png"])
 
         # If the cover is the whole first page, the pictures marker extracted
@@ -529,27 +504,17 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
         epub_images_dir = Path(work_dir) / 'epub_images'
         processed_images = {}  # Store processed image data
         all_referenced_images = set()
-        chapter_data = {}  # Store processed chapter data
 
-        # First pass: Process chapters and collect image references
         print("\nProcessing chapters and collecting image references...")
-        for i, chapter in enumerate(json_data["chapters"]):
-            css_files = json_data["default_css"][:]
-            if chapter["css"]:
-                css_files.append(chapter["css"])
-                
-            # Process chapter content
+        contents = []
+        for chapter in json_data["chapters"]:
             content = (Path(work_dir) / chapter["markdown"]).read_text(encoding='utf-8')
             if drop_first_page_images:
                 content = re.sub(FIRST_PAGE_IMAGE_REF, '', content)
-            chapter_xhtml, chapter_images = get_chapter_XML(
-                work_dir,
-                chapter["markdown"],
-                css_files,
-                content=content
-            )
-            chapter_data[chapter["markdown"]] = chapter_xhtml
+            content, chapter_images = process_markdown_for_images(content, Path(work_dir))
+            contents.append(content)
             all_referenced_images.update(chapter_images)
+        parts, toc = build_book("\n\n".join(contents), title)
 
         # Process and optimize images
         print("\nProcessing and optimizing images...")
@@ -592,10 +557,11 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
             # Write package.opf
             epub.writestr("OPS/package.opf", 
                 get_packageOPF_XML(
-                    md_filenames=all_md_filenames,
+                    parts=parts,
                     image_filenames=all_image_filenames,
                     css_filenames=all_css_filenames,
-                    description_data=json_data
+                    description_data=json_data,
+                    language=language
                 ), 
                 zipfile.ZIP_DEFLATED
             )
@@ -607,13 +573,12 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
                 coverpage_data = get_coverpage_XML(title, authors)
             epub.writestr("OPS/titlepage.xhtml", coverpage_data.encode('utf-8'), zipfile.ZIP_DEFLATED)
 
-            # Write processed chapters
-            print("Writing chapters...")
-            for i, chapter in enumerate(json_data["chapters"]):
-                print(f"  Writing chapter {i+1}/{len(json_data['chapters'])}: {chapter['markdown']}")
+            # Write the chapters
+            print(f"Writing {len(parts)} chapters...")
+            for part in parts:
                 epub.writestr(
-                    f"OPS/s{i:05d}-{Path(chapter['markdown']).stem}.xhtml",
-                    chapter_data[chapter["markdown"]].encode('utf-8'),
+                    f"OPS/{part.name}",
+                    get_chapter_XML(part.body, title, all_css_filenames, language).encode('utf-8'),
                     zipfile.ZIP_DEFLATED
                 )
 
@@ -626,13 +591,13 @@ def main(args, metadata: Optional[Dict] = None, cover: Optional[Cover] = None):
             # Write TOC files
             print("Writing table of contents...")
             epub.writestr("OPS/TOC.xhtml", 
-                get_TOC_XML(json_data["default_css"], all_md_filenames),
+                get_TOC_XML(json_data["default_css"], toc, language),
                 zipfile.ZIP_DEFLATED
             )
             
             epub.writestr("OPS/toc.ncx",
                 get_TOCNCX_XML(
-                    all_md_filenames,
+                    toc,
                     uid=json_data["metadata"].get("dc:identifier", ""),
                     title=json_data["metadata"].get("dc:title", "")
                 ),
